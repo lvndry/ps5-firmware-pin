@@ -15,14 +15,15 @@ from __future__ import annotations
 import argparse
 import sys
 
-from ps5shell import PS5Shell
-
-BACKUP_SUFFIX = ".fwpin.bak"
-HOSTS_FILES = ("/dev/nfs/etc/hosts", "/etc/hosts")
+from ps5shell import BACKUP_SUFFIX, HOSTS_FILES, PS5Shell, add_connection_args, connect
 
 
 def restore_hosts(shell: PS5Shell, dry_run: bool) -> bool:
-    """Put the backed-up hosts file back. Returns False if the restore didn't stick."""
+    """Put the backed-up hosts file back and delete the backup. Returns False if the restore didn't stick.
+
+    The backup is kept on failure so nothing is lost. A mismatch after the copy
+    usually means the mount is read-only.
+    """
     for hosts_path in HOSTS_FILES:
         backup_path = hosts_path + BACKUP_SUFFIX
         if not shell.exists(backup_path):
@@ -32,7 +33,7 @@ def restore_hosts(shell: PS5Shell, dry_run: bool) -> bool:
             print(f"[dry-run] would restore it over {hosts_path}")
             return True
         shell.run(f"cp {backup_path} {hosts_path}")
-        if shell.run(f"cat {hosts_path}", wait=4) != shell.run(f"cat {backup_path}", wait=4):
+        if shell.read_file(hosts_path) != shell.read_file(backup_path):
             print(f"restoring {hosts_path} failed (read-only mount?). Backup kept at {backup_path}.")
             return False
         shell.run(f"rm {backup_path}")
@@ -44,18 +45,13 @@ def restore_hosts(shell: PS5Shell, dry_run: bool) -> bool:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Undo a PS5 firmware pin.")
-    parser.add_argument("--host", required=True,
-                        help="PS5 IP address (Settings > Network > Connection Status)")
-    parser.add_argument("--port", type=int, default=2323, help="shsrv port (default 2323)")
+    add_connection_args(parser)
     parser.add_argument("--dry-run", action="store_true", help="show changes without making them")
     args = parser.parse_args()
 
     print("== ps5-fw-unpin ==")
-    try:
-        shell = PS5Shell(args.host, args.port)
-    except OSError as error:
-        print(f"cannot reach shsrv at {args.host}:{args.port}: {error}")
-        print("Is the jailbreak active and the shsrv payload loaded?")
+    shell = connect(args)
+    if shell is None:
         return 2
 
     with shell:

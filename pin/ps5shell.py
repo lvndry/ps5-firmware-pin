@@ -1,9 +1,17 @@
-"""Minimal client for the PS5 shsrv telnet shell (port 2323)."""
+"""Minimal client for the PS5 shsrv telnet shell (port 2323), plus what the pin scripts share."""
 
 from __future__ import annotations
 
+import argparse
 import socket
 import time
+
+DEFAULT_PORT = 2323
+# Suffix of the backup that ps5-fw-pin makes and ps5-fw-unpin restores.
+BACKUP_SUFFIX = ".fwpin.bak"
+# The real hosts file shows up under /dev/nfs when kstuff or etaHEN kfs is loaded.
+# Plain /etc/hosts in the shsrv chroot is read-only on most setups, so try nfs first.
+HOSTS_FILES = ("/dev/nfs/etc/hosts", "/etc/hosts")
 
 
 class PS5Shell:
@@ -27,6 +35,7 @@ class PS5Shell:
         self.close()
 
     def _read(self, seconds: float) -> bytes:
+        """Collect whatever the shell sends until it goes quiet or `seconds` pass."""
         deadline = time.time() + seconds
         received = b""
         while time.time() < deadline:
@@ -40,6 +49,11 @@ class PS5Shell:
         return received
 
     def run(self, command: str, wait: float = 3.0) -> str:
+        """Run one command and return its output with blank lines and prompts removed.
+
+        `wait` is how long to listen for output. Slow commands (ls on /update,
+        cat on a big file) need more than the default.
+        """
         self.sock.sendall(command.encode() + b"\n")
         output = self._read(wait).decode(errors="replace")
         lines = [line for line in output.splitlines()
@@ -50,8 +64,30 @@ class PS5Shell:
         """True only if `ls` printed the path back, so a dropped stderr can't read as success."""
         return any(line.strip() == path for line in self.run(f"ls {path}").splitlines())
 
+    def read_file(self, path: str, wait: float = 4.0) -> str:
+        """Contents of a file, or "" if it can't be read."""
+        return self.run(f"cat {path}", wait=wait)
+
     def close(self) -> None:
         try:
             self.sock.close()
         except OSError:
             pass
+
+
+def add_connection_args(parser: argparse.ArgumentParser) -> None:
+    """Add the --host and --port options every script that talks to the console needs."""
+    parser.add_argument("--host", required=True,
+                        help="PS5 IP address (Settings > Network > Connection Status)")
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT,
+                        help=f"shsrv port (default {DEFAULT_PORT})")
+
+
+def connect(args: argparse.Namespace) -> PS5Shell | None:
+    """Open a shell from --host/--port, or print why not and return None."""
+    try:
+        return PS5Shell(args.host, args.port)
+    except OSError as error:
+        print(f"cannot reach shsrv at {args.host}:{args.port}: {error}")
+        print("Is the jailbreak active and the shsrv payload loaded?")
+        return None
