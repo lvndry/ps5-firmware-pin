@@ -111,10 +111,12 @@ for 10 seconds to turn it off.
 ## Already updated?
 
 A retail PS5 refuses firmware older than the one it runs (errors
-`SU-101267-7` and `SU-101269-9`), so there is no going back. The "Testkit"
-method you may see mentioned only works on Sony's dev hardware. Your options
-are to wait for your exploit to support the new firmware and to avoid updating
-further in the meantime. Details in [downgrade/README.md](downgrade/README.md).
+`SU-101267-7` and `SU-101269-9`), so there is no going back. As of December
+2026 the public exploit (Relapse) supports up to **13.60** and not 14.x, so a
+console that updated to 14.x stays there until the exploit is ported. The
+"Testkit" method you may see mentioned only works on Sony's dev hardware. Your
+options are to wait for the port and to avoid updating further in the meantime.
+Details in [downgrade/README.md](downgrade/README.md).
 
 ## Troubleshooting
 

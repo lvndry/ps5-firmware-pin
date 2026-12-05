@@ -1,13 +1,28 @@
 # downgrade
 
-**You can't downgrade a retail PS5.** If the console updated past the
-firmware your jailbreak supports, this repo can't take it back.
+**You can't downgrade a retail PS5.** It only installs firmware that is the
+same as or newer than the one it runs. If your console updated past the last
+firmware the jailbreak supports — **13.60**, as of December 2026 — nothing
+gets you back: no firmware file, USB stick, or Safe Mode option does.
+
+## Which firmware the jailbreak supports
+
+Jailbreaks only work on specific firmware versions. For the PS5's current
+public exploit (Relapse / etaHEN), as of December 2026:
+
+| Firmware | Jailbreak |
+|---|---|
+| **7.00 – 13.60** | Works. This repo is tested on 13.60.007. |
+| **14.00 and later** | Doesn't work. No public exploit (14.10 has a private one that isn't released). |
+
+**13.60 is the last supported firmware.** Update from it and the jailbreak is
+gone until the exploit is ported to 14.x — and you can't go back to 13.60 to
+wait, because that's a downgrade.
 
 ## What happens if you try
 
-A retail PS5 only installs firmware that is the same as or newer than the one
-it runs. Give it an older `PS5UPDATE.PUP` through **Install Update from USB
-Drive** or Safe Mode and it refuses:
+A retail PS5 refuses an older `PS5UPDATE.PUP` through **Install Update from
+USB Drive** or Safe Mode:
 
 | Error | Meaning |
 |---|---|
@@ -37,11 +52,11 @@ advice was wrong.
 
 - **Before an update: pin the firmware.** That's the only protection. See
   [pin/README.md](../pin/README.md) and turn off Automatic Downloads.
-- **After an update: wait.** Your jailbreak comes back when someone ports the
-  exploit to your firmware. Until then, don't update again: each update moves
-  you further from a supported version. Turn off Automatic Downloads
-  (Settings > System > System Software and Updates) and dismiss update
-  prompts with ✕.
+- **After an update: wait for the port.** The jailbreak comes back when
+  someone ports the exploit to your firmware. Until then, don't update again:
+  each update moves you further from a supported version. Turn off Automatic
+  Downloads (Settings > System > System Software and Updates) and dismiss
+  update prompts with ✕.
 - **Going to a specific newer firmware works.** See
   [upgrade/README.md](../upgrade/README.md).
 
