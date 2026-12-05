@@ -24,15 +24,18 @@ import argparse
 import re
 import sys
 
-from ps5shell import PS5Shell
+from ps5shell import BACKUP_SUFFIX, HOSTS_FILES, PS5Shell, add_connection_args, connect
 
+# Hostnames the console asks for updates. Pointing them at 127.0.0.1 hides new firmware.
 UPDATE_HOSTS = [
     "update.playstation.com",
     "dl.playstation.com",
 ]
+# Where the console stages a downloaded update before asking you to install it.
 PUP_PATH = "/update/PS5UPDATE.PUP"
-BACKUP_SUFFIX = ".fwpin.bak"
+# Majors the jailbreak does not support.
 BLOCKED_MAJOR_VERSIONS = {"14"}
+# Places a firmware version string can live. Which one exists depends on the loaded payloads.
 VERSION_FILES = (
     "/system_ex/version.txt",
     "/system/version.txt",
@@ -40,24 +43,25 @@ VERSION_FILES = (
     "/etc/version.txt",
     "/system_data/settings/version.txt",
 )
-HOSTS_FILES = ("/dev/nfs/etc/hosts", "/etc/hosts")
 
 
 def detect_firmware(shell: PS5Shell) -> str | None:
     """Return the firmware version string, or None if no known file has it."""
     for path in VERSION_FILES:
-        match = re.search(r"\d+\.\d+(?:\.\d+)?", shell.run(f"cat {path}", wait=2.5))
+        match = re.search(r"\d+\.\d+(?:\.\d+)?", shell.read_file(path, wait=2.5))
         if match:
             return match.group(0)
     return None
 
 
 def pending_update_exists(shell: PS5Shell) -> bool:
+    """True if /update holds a staged PS5UPDATE.PUP (the console would offer to install it)."""
     listing = shell.run("ls -la /update", wait=4)
     return any(line.split()[-1] == "PS5UPDATE.PUP" for line in listing.splitlines() if line.split())
 
 
 def remove_pending_update(shell: PS5Shell, dry_run: bool) -> None:
+    """Delete the staged update, if any. This is the only file the floor mode ever removes."""
     if not pending_update_exists(shell):
         print("  no pending PS5UPDATE.PUP")
         return
@@ -71,7 +75,7 @@ def remove_pending_update(shell: PS5Shell, dry_run: bool) -> None:
 
 def pin_hosts(shell: PS5Shell, hosts_path: str, dry_run: bool) -> bool:
     """Point the update servers at 127.0.0.1. Returns False if the change didn't stick."""
-    current = shell.run(f"cat {hosts_path}", wait=4)
+    current = shell.read_file(hosts_path)
     if all(hostname in current for hostname in UPDATE_HOSTS):
         print(f"  {hosts_path} already pinned")
         return True
@@ -90,7 +94,7 @@ def pin_hosts(shell: PS5Shell, hosts_path: str, dry_run: bool) -> bool:
     missing = [hostname for hostname in UPDATE_HOSTS if hostname not in current]
     entries = "".join(f"127.0.0.1   {hostname}\\n" for hostname in missing)
     shell.run(f'printf "\\n{entries}" >> {hosts_path}')
-    pinned = shell.run(f"cat {hosts_path}", wait=4)
+    pinned = shell.read_file(hosts_path)
     if not all(hostname in pinned for hostname in UPDATE_HOSTS):
         print(f"  writing {hosts_path} failed (read-only mount?). The update servers are NOT blocked.")
         return False
@@ -99,6 +103,7 @@ def pin_hosts(shell: PS5Shell, hosts_path: str, dry_run: bool) -> bool:
 
 
 def run_pin(shell: PS5Shell, args: argparse.Namespace) -> int:
+    """Run the pin steps. Returns 0 on success, 1 if a step failed or the firmware is blocked."""
     firmware = detect_firmware(shell)
     if firmware is None:
         print("firmware: unknown. Check it on the console: Settings > System > System Software.")
@@ -136,9 +141,7 @@ def run_pin(shell: PS5Shell, args: argparse.Namespace) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Pin a jailbroken PS5 to its current firmware.")
-    parser.add_argument("--host", required=True,
-                        help="PS5 IP address (Settings > Network > Connection Status)")
-    parser.add_argument("--port", type=int, default=2323, help="shsrv port (default 2323)")
+    add_connection_args(parser)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--floor", action="store_true",
                       help="default: check firmware, delete any pending update")
@@ -151,11 +154,8 @@ def main() -> int:
     print(f"target: {args.host}:{args.port}  mode: {'full' if args.full else 'floor'}"
           f"{'  (dry-run)' if args.dry_run else ''}")
 
-    try:
-        shell = PS5Shell(args.host, args.port)
-    except OSError as error:
-        print(f"cannot reach shsrv at {args.host}:{args.port}: {error}")
-        print("Is the jailbreak active and the shsrv payload loaded?")
+    shell = connect(args)
+    if shell is None:
         return 2
 
     with shell:
