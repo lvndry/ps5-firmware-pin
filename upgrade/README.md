@@ -4,9 +4,12 @@ Install a **specific** PS5 firmware from a USB stick.
 
 The "Update" button in Settings only ever offers the *latest* version. If you
 want a particular one — for example 13.60 → 14.10 while 14.20 is out — you
-put that firmware's file on a stick. Any official PUP installs in the
-newer-than-current direction, as long as the [keyset](../downgrade/README.md)
-is still active.
+put that firmware's file on a stick. A retail console accepts any official
+PUP that is the same as or newer than the firmware it runs.
+
+**This is one-way.** A retail PS5 can't go back to an older firmware
+([why](../downgrade/README.md)), so pick the version your exploit supports
+before you install.
 
 ## Step 1: Get the firmware file
 
@@ -22,13 +25,13 @@ Each firmware is one file named `PS5UPDATE.PUP`.
 Then verify it before trusting it:
 
 ```bash
-python3 downgrade/ps5-fw-downgrade.py --verify /path/to/PS5UPDATE.PUP --md5
+python3 upgrade/ps5-fw-pup.py --verify /path/to/PS5UPDATE.PUP --md5
 ```
 
 The same script downloads a PUP for you if you have a direct mirror link:
 
 ```bash
-python3 downgrade/ps5-fw-downgrade.py --url https://mirror.example/PS5UPDATE.PUP
+python3 upgrade/ps5-fw-pup.py --url https://mirror.example/PS5UPDATE.PUP
 ```
 
 A real PUP is **about 1 GB**. A file of a few KB is an error page.
@@ -45,7 +48,8 @@ A real PUP is **about 1 GB**. A file of a few KB is an error page.
    ```
 
    Exact folder names, exact file name. A truncated copy (common with slow
-   mirrors) gives the error `SU-101269-9`.
+   mirrors) gives the error `SU-101269-9`. So does a file older than the
+   console's firmware.
 
 ## Step 3: Install
 
@@ -67,7 +71,5 @@ A real PUP is **about 1 GB**. A file of a few KB is an error page.
 
 ## Can I go back afterwards?
 
-Plain USB downgrades from 14.x are currently flaky (see
-[issue #10](https://github.com/lvndry/ps5-firmware-pin/issues/10)); the
-[Testkit method](https://github.com/lvndry/ps5-firmware-pin/issues/7) is the
-workaround. Upgrades are not affected.
+No. A retail PS5 refuses older firmware, and the "Testkit" method only works
+on Sony's dev hardware. See [downgrade/README.md](../downgrade/README.md).
