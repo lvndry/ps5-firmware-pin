@@ -65,7 +65,7 @@ class PS5Shell:
         return any(line.strip() == path for line in self.run(f"ls {path}").splitlines())
 
     def read_file(self, path: str, wait: float = 4.0) -> str:
-        """Contents of a file, or "" if it can't be read."""
+        """Output of `cat path`: the file's contents, or the shell's error text if it can't be read."""
         return self.run(f"cat {path}", wait=wait)
 
     def close(self) -> None:

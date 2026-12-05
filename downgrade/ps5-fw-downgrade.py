@@ -13,7 +13,7 @@ yourself and check it:
 
   python3 downgrade/ps5-fw-downgrade.py --url https://mirror.example/PS5UPDATE.PUP
   python3 downgrade/ps5-fw-downgrade.py --verify /path/to/PS5UPDATE.PUP --md5
-  python3 downgrade/ps5-fw-downgrade.py --file /path/to/firmware.pup -o /media/usb/PS5/UPDATE/PS5UPDATE.PUP
+  python3 downgrade/ps5-fw-downgrade.py --file /path/to/firmware.pup -o /media/usb
 
 USB install:
   1. Format a USB stick as exFAT or FAT32
@@ -32,7 +32,6 @@ import argparse
 import hashlib
 import http.client
 import os
-import shutil
 import sys
 import time
 import urllib.request
@@ -44,6 +43,7 @@ PUP_MAGIC = b"SLB2"
 COPY_CHUNK_BYTES = 8 << 20
 DOWNLOAD_CHUNK_BYTES = 1 << 20
 USB_PUP_PATH = os.path.join("PS5", "UPDATE", "PS5UPDATE.PUP")
+DEFAULT_OUT = "PS5UPDATE.PUP"
 
 REJAILBREAK_CHECKLIST = """
 After the console reboots into the new firmware, the jailbreak is GONE
@@ -113,9 +113,26 @@ def md5_of(path: str) -> str:
     return digest.hexdigest()
 
 
+class RefusedDestination(Exception):
+    """-o points somewhere the PUP should not go. The message says why and what to do."""
+
+
+def remove_partial(partial_path: str) -> None:
+    """Delete an unfinished .part file and say so, without hiding the error that stopped the write."""
+    try:
+        os.remove(partial_path)
+    except FileNotFoundError:
+        return
+    except OSError as error:
+        print(f"\n  could not remove the unfinished {partial_path} ({error}). Delete it by hand.")
+        return
+    print(f"\n  removed the unfinished {partial_path}")
+
+
 def download(url: str, dest: str) -> None:
     print(f"downloading {url}")
     print(f"          -> {dest}")
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
     partial_path = dest + ".part"
     request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
     start = time.time()
@@ -135,10 +152,58 @@ def download(url: str, dest: str) -> None:
             raise OSError(f"connection dropped after {received:,} of {total:,} bytes")
         os.replace(partial_path, dest)
     except BaseException:
-        if os.path.exists(partial_path):
-            os.remove(partial_path)
+        remove_partial(partial_path)
         raise
     print(f"downloaded {received:,} bytes in {time.time()-start:.0f}s")
+
+
+def is_ps5_update_folder(path: str) -> bool:
+    """True if `path` ends in PS5/UPDATE, in any letter case."""
+    return (os.path.basename(path).upper() == "UPDATE"
+            and os.path.basename(os.path.dirname(path)).upper() == "PS5")
+
+
+def resolve_output(out: str, needs_pup_name: bool) -> str:
+    """Turn -o into the absolute file path to write, without creating anything.
+
+    A folder (e.g. the USB stick's root) gets PS5/UPDATE/PS5UPDATE.PUP inside
+    it, or just PS5UPDATE.PUP if it already is a PS5/UPDATE folder. Only those
+    PS5 and UPDATE folders may be missing. The folder above them must already
+    exist, so an unmounted stick is an error instead of a write onto whatever
+    disk holds that path. With `needs_pup_name`, a file path must end in
+    PS5UPDATE.PUP, the only name the console looks for.
+    """
+    if os.path.isdir(out) or out.endswith(("/", os.sep)):
+        if not os.path.isdir(out):
+            raise RefusedDestination(f"folder {out} does not exist. Is the USB stick plugged in and mounted?")
+        folder = os.path.abspath(out)
+        if is_ps5_update_folder(folder):
+            dest = os.path.join(folder, "PS5UPDATE.PUP")
+        else:
+            dest = os.path.join(folder, USB_PUP_PATH)
+        print(f"output is a folder, using the PS5 layout: {dest}")
+        return dest
+
+    dest = os.path.abspath(out)
+    if needs_pup_name and os.path.basename(dest).upper() != "PS5UPDATE.PUP":
+        raise RefusedDestination(
+            f"{out} is not an existing folder and does not end in PS5UPDATE.PUP. "
+            "Point -o at the USB stick (is it mounted?) or at .../PS5/UPDATE/PS5UPDATE.PUP on it.")
+    required_folder = os.path.dirname(dest)
+    if is_ps5_update_folder(required_folder):
+        required_folder = os.path.dirname(os.path.dirname(required_folder))
+    if not os.path.isdir(required_folder):
+        raise RefusedDestination(
+            f"folder {required_folder} does not exist. Is the USB stick plugged in and mounted?")
+    return dest
+
+
+def existing_ancestor(path: str) -> str:
+    """`path` itself if it exists, otherwise its nearest parent that does."""
+    path = os.path.abspath(path)
+    while not os.path.exists(path):
+        path = os.path.dirname(path)
+    return path
 
 
 def mount_point(path: str) -> str:
@@ -149,39 +214,69 @@ def mount_point(path: str) -> str:
     return path
 
 
-def drop_cache(file_obj) -> None:
+def shared_local_disk(folder: str, src: str) -> str | None:
+    """Describe the local disk `folder` is on, or None if it is on a device of its own (the stick).
+
+    Compares device IDs, so a separate /home or /var, a macOS data volume, or
+    Windows C:\\ all count, not just a mount point of "/".
+    """
+    device = os.stat(folder).st_dev
+    candidates = (
+        ("the system disk", os.path.abspath(os.sep)),
+        ("your home folder", os.path.expanduser("~")),
+        ("the source file", src),
+    )
+    for label, path in candidates:
+        if os.stat(path).st_dev == device:
+            return f"{label} ({path})"
+    return None
+
+
+def drop_cache(file_obj) -> bool:
     """Ask the kernel to forget a file's cached pages, so the next read comes from the device.
 
-    Without this the post-copy MD5 would read back from RAM and could not catch a bad write.
-    Linux only; elsewhere the check still runs but may be served from cache.
+    Without this the post-copy MD5 would read back from RAM and could not catch
+    a bad write. Returns False where that isn't possible (macOS, Windows): the
+    check still runs there but may be served from cache.
     """
-    if hasattr(os, "posix_fadvise"):
+    if not hasattr(os, "posix_fadvise"):
+        return False
+    try:
         os.posix_fadvise(file_obj.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+    except OSError:
+        return False
+    return True
 
 
-def use_local(src: str, dest: str) -> str:
-    """Copy a PUP you already have to `dest` and return the final path.
+def use_local(src: str, dest: str, force: bool) -> str | None:
+    """Copy a PUP you already have to the file path `dest` and return the source's MD5.
 
-    If `dest` is a folder (e.g. the USB stick's root), the file goes to
-    PS5/UPDATE/PS5UPDATE.PUP inside it. The copy is written to `dest.part`
-    first and renamed only once it is complete and its MD5 matches the source,
-    so an interrupted copy never looks like a valid PUP.
+    Refuses when `dest` is on the system disk, the home folder's disk or the
+    source's disk, unless `force`. The copy is written to `dest.part` first and
+    renamed only once it is complete and its MD5 matches the source, so an
+    interrupted copy never looks like a valid PUP. Returns None if `src` already
+    is `dest` and nothing was copied.
     """
-    if os.path.isdir(dest):
-        dest = os.path.join(dest, USB_PUP_PATH)
-        print(f"output is a folder, using the PS5 layout: {dest}")
     if os.path.exists(dest) and os.path.samefile(src, dest):
         print(f"{src} is already the output file. Nothing to copy.")
-        return dest
+        return None
 
     total = os.path.getsize(src)
-    mount = mount_point(dest)
+    folder = existing_ancestor(os.path.dirname(dest))
     print(f"source:      {src} ({total:,} bytes)")
     print(f"destination: {dest}")
-    print(f"             on {mount}" + ("  <-- WARNING: this is the system disk, not a USB stick" if mount == "/" else ""))
+    print(f"             on {mount_point(folder)}")
+    shared = shared_local_disk(folder, src)
+    if shared and not force:
+        raise RefusedDestination(
+            f"{dest} is on the same disk as {shared}, not a USB stick. "
+            "Point -o at the mounted stick, or add --force if this really is where you want it.")
+    if shared:
+        print(f"  WARNING: same disk as {shared}. Copying anyway because of --force.")
 
-    os.makedirs(os.path.dirname(os.path.abspath(dest)), exist_ok=True)
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
     partial_path = dest + ".part"
+    source_digest = hashlib.md5()
     copied = 0
     start = time.time()
     try:
@@ -190,34 +285,44 @@ def use_local(src: str, dest: str) -> str:
                 chunk = reader.read(COPY_CHUNK_BYTES)
                 if not chunk:
                     break
+                source_digest.update(chunk)
                 out.write(chunk)
                 out.flush()
-                os.fsync(out.fileno())  # wait for the stick, so progress is its real speed
+                os.fsync(out.fileno())
                 copied += len(chunk)
                 print_progress("copying", copied, total, start)
-            drop_cache(out)
+            cache_dropped = drop_cache(out)
         print()
 
         written = os.path.getsize(partial_path)
         if written != total:
             raise OSError(f"copy is {written:,} bytes, expected {total:,}")
-        print("  checking the copy against the source...")
-        if md5_of(src) != md5_of(partial_path):
+        if cache_dropped:
+            print("  checking the copy against the source (reading it back from the stick)...")
+        else:
+            print("  checking the copy against the source (this OS may answer from its cache, not the stick)...")
+        source_md5 = source_digest.hexdigest()
+        if md5_of(partial_path) != source_md5:
             raise OSError("copy does not match the source (MD5 differs)")
         os.replace(partial_path, dest)
     except BaseException:
-        # Ctrl+C or any failure: don't leave a half-written file on the stick.
-        if os.path.exists(partial_path):
-            os.remove(partial_path)
+        remove_partial(partial_path)
         raise
-    print(f"  OK: {written:,} bytes in {time.time() - start:.0f}s, identical to the source. Safe to eject the stick.")
-    return dest
+    if hasattr(os, "sync"):
+        os.sync()
+    if cache_dropped:
+        outcome = "identical to the source"
+    else:
+        outcome = "MD5 matches the source, though it may have been read from cache rather than the stick"
+    print(f"  OK: {written:,} bytes in {time.time() - start:.0f}s, {outcome}.")
+    print("  Eject the stick in your OS before unplugging.")
+    return source_md5
 
 
-def finish(path: str, show_md5: bool) -> None:
+def finish(path: str, show_md5: bool, known_md5: str | None = None) -> None:
     """Print the MD5 (if asked) and the install and re-jailbreak steps."""
     if show_md5:
-        print("md5:", md5_of(path))
+        print("md5:", known_md5 or md5_of(path))
     print(USB_INSTRUCTIONS)
     print(REJAILBREAK_CHECKLIST)
 
@@ -226,10 +331,17 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Download and check a PS5 firmware PUP for USB install.")
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--url", help="PUP download link, from a PS5 homebrew mirror")
-    source.add_argument("--file", metavar="PATH", help="use a PUP already on this computer: check it, then copy it to --out")
+    source.add_argument("--file", metavar="PATH",
+                        help="use a PUP already on this computer: check it, then copy it to -o (required)")
     source.add_argument("--verify", metavar="PATH", help="check a PUP you already have and exit")
     parser.add_argument("--md5", action="store_true", help="print the MD5 to compare with the mirror's checksum")
-    parser.add_argument("-o", "--out", default="PS5UPDATE.PUP", help="output filename (default: PS5UPDATE.PUP)")
+    parser.add_argument("-o", "--out",
+                        help="where to put the PUP: a file path, or a folder such as the USB stick, "
+                             "which gets PS5/UPDATE/PS5UPDATE.PUP inside it. Required with --file. "
+                             f"With --url it defaults to {DEFAULT_OUT} in the current folder")
+    parser.add_argument("--force", action="store_true",
+                        help="with --file, copy even if -o is on the system disk, your home folder's "
+                             "disk or the source's disk")
     args = parser.parse_args()
 
     if args.verify:
@@ -240,18 +352,30 @@ def main() -> int:
         finish(args.verify, args.md5)
         return 0
 
-    dest = args.out
+    if args.file and args.out is None:
+        parser.error("--file needs -o pointing at the USB stick (e.g. -o /media/usb), "
+                     "so the copy never lands on this computer's own disk")
+
+    try:
+        dest = resolve_output(args.out or DEFAULT_OUT, needs_pup_name=bool(args.file))
+    except RefusedDestination as error:
+        print(f"refusing to write: {error}")
+        return 1
+
     if args.file:
         ok, reason = verify_pup(args.file)
         print(("OK  " if ok else "FAIL") + f" {args.file}: {reason}")
         if not ok:
             return 1
         try:
-            dest = use_local(args.file, dest)
+            source_md5 = use_local(args.file, dest, args.force)
+        except RefusedDestination as error:
+            print(f"refusing to copy: {error}")
+            return 1
         except OSError as error:
             print(f"copy failed: {error}")
             return 1
-        finish(dest, args.md5)
+        finish(dest, args.md5, source_md5)
         return 0
 
     if os.path.exists(dest):
@@ -282,5 +406,5 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except KeyboardInterrupt:
-        print("\ncancelled. The partial .part file was removed.")
+        print("\ncancelled.")
         sys.exit(130)

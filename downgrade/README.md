@@ -39,7 +39,8 @@ the repo root:
 python3 downgrade/ps5-fw-downgrade.py --url https://mirror.example/PS5UPDATE.PUP
 
 # Copy a PUP you already have onto the USB stick (checks it, copies it with
-# progress, and confirms the copy matches). A folder as -o gets PS5/UPDATE/PS5UPDATE.PUP
+# progress, and confirms the copy matches). -o is required: the stick's folder
+# (it gets PS5/UPDATE/PS5UPDATE.PUP inside) or a path ending in PS5UPDATE.PUP
 python3 downgrade/ps5-fw-downgrade.py --file ~/Downloads/PS5UPDATE.PUP -o /run/media/you/PS5/
 
 # Check a PUP you already have
@@ -52,8 +53,9 @@ python3 downgrade/ps5-fw-downgrade.py --verify /path/to/PS5UPDATE.PUP --md5
 A real PUP is **1 to 3 GB** (an official update is about 1.4 GB; a recovery file is bigger). If you get a file of a few KB or MB, it's an
 error page, not firmware, and `--verify` says so. The size check can't tell
 which version a file is, so compare the MD5 with the mirror's checksum.
-The download saves to `PS5UPDATE.PUP` in the current folder (change it
-with `-o`).
+The download saves to `PS5UPDATE.PUP` in the current folder. Change it with
+`-o`: a file path, or a folder such as the stick, which gets
+`PS5/UPDATE/PS5UPDATE.PUP` inside it.
 
 ## Step 2: Prepare the USB stick
 
@@ -100,8 +102,10 @@ The firmware change removed the jailbreak. After the reboot:
 ## Tips
 
 - Check where `-o` points. The script prints the mount it is writing to and
-  warns if that is your system disk instead of the stick.
+  stops if that is the disk of your system, your home folder or the source
+  file instead of the stick (`--force` copies anyway). It also stops if the
+  folder doesn't exist, which usually means the stick isn't mounted.
 - Copy as your normal user, not `sudo`. Desktop-mounted sticks are writable by you.
 - The copy flushes as it goes, so the progress shows the stick's real speed.
   Ctrl+C cancels and removes the partial file.
-- Wait for "Safe to eject" before unplugging.
+- Eject the stick in your OS before unplugging, even after the script says OK.

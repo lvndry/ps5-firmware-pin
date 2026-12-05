@@ -33,7 +33,7 @@ UPDATE_HOSTS = [
 ]
 # Where the console stages a downloaded update before asking you to install it.
 PUP_PATH = "/update/PS5UPDATE.PUP"
-# Majors the jailbreak does not support. Raise a --force flag here if that ever changes.
+# Majors the jailbreak does not support.
 BLOCKED_MAJOR_VERSIONS = {"14"}
 # Places a firmware version string can live. Which one exists depends on the loaded payloads.
 VERSION_FILES = (
