@@ -1,7 +1,7 @@
 # ps5-firmware-pin
 
-Keep a jailbroken PS5 on the firmware you want, and get back to it if the
-console updated anyway.
+Keep a jailbroken PS5 on the firmware you want. A retail PS5 can't be
+downgraded, so stopping the update before it installs is the only protection.
 
 Tested on **firmware 13.60.007** with the **Relapse** jailbreak.
 
@@ -11,13 +11,13 @@ A PS5 jailbreak only works on specific firmware versions. When Sony ships a new
 one, the console downloads it in the background and eventually shows an update
 screen. Install it and the jailbreak is gone until someone ports the exploit.
 
-This repo has three small Python scripts for that situation:
+This repo has small Python scripts for that situation:
 
 | You want to | Use | Details |
 |---|---|---|
 | Stop the console from updating | `pin/ps5-fw-pin.py` | [pin/README.md](pin/README.md) |
-| Go back to an older firmware (e.g. 14.00 to 13.60) | `downgrade/ps5-fw-downgrade.py` | [downgrade/README.md](downgrade/README.md) |
-| Move to a **specific** newer firmware (the Update button only offers the latest) | `PS5/UPDATE/` on a USB stick | [upgrade/README.md](upgrade/README.md) |
+| Move to a **specific** newer firmware (the Update button only offers the latest) | `upgrade/ps5-fw-pup.py` | [upgrade/README.md](upgrade/README.md) |
+| Go back to an older firmware | Not possible on a retail PS5 | [downgrade/README.md](downgrade/README.md) |
 | Allow updates again once the exploit supports them | `pin/ps5-fw-unpin.py` | [pin/README.md](pin/README.md#undo-the-pin) |
 
 ## Before you start
@@ -36,7 +36,12 @@ You need:
 
 The pin scripts also need the console **jailbroken right now, with the shsrv
 payload loaded**. shsrv is the shell the scripts talk to, on port 2323. The
-downgrade script runs on your computer only and does not need the jailbreak.
+firmware download script runs on your computer only and does not need the
+jailbreak.
+
+The scripts work the same on every PS5 model (original, Slim, Pro, disc or
+Digital). What matters is the firmware version and whether your exploit
+supports it.
 
 ## Stop the console from updating
 
@@ -83,9 +88,9 @@ If it crashes or you lose power halfway, the worst state left is "a pending
 update file exists" — the state you started from.
 
 **Worst realistic case?** You accidentally confirm an update: the jailbreak
-is gone until your exploit supports the new firmware. Console, games and saves
-are untouched; the [downgrade script](downgrade/README.md) gets you back if
-you're stuck.
+is gone until your exploit supports the new firmware, and there is no way back
+on a retail console ([why](downgrade/README.md)). Console, games and saves are
+untouched.
 
 **Does `--full` affect online play?** No — it blocks only the two update
 hostnames, not game traffic.
@@ -103,20 +108,15 @@ before one is made.
 stuck on a screen that won't let you back out, hold the console's power button
 for 10 seconds to turn it off.
 
-## Already updated? Go back
+## Already updated?
 
-If the console is on a firmware the jailbreak doesn't support, you can install
-an older one from a USB stick:
-
-```bash
-python3 downgrade/ps5-fw-downgrade.py --url <link to PS5UPDATE.PUP>
-```
-
-Sony only links the latest firmware, so the older file comes from a PS5
-homebrew mirror. The script downloads it (about 1 GB) and checks it's real.
-Then copy it to a USB stick and install it from the console. The full
-walkthrough is in [downgrade/README.md](downgrade/README.md). Your games and
-saves stay; the jailbreak has to be run again afterwards.
+A retail PS5 refuses firmware older than the one it runs (errors
+`SU-101267-7` and `SU-101269-9`), so there is no going back. As of December
+2026 the public exploit (Relapse) supports up to **13.60** and not 14.x, so a
+console that updated to 14.x stays there until the exploit is ported. The
+"Testkit" method you may see mentioned only works on Sony's dev hardware. Your
+options are to wait for the port and to avoid updating further in the meantime.
+Details in [downgrade/README.md](downgrade/README.md).
 
 ## Troubleshooting
 
@@ -124,7 +124,8 @@ saves stay; the jailbreak has to be run again afterwards.
 |---|---|
 | `error: the following arguments are required: --host` | Add `--host` followed by your PS5's IP address |
 | `cannot reach shsrv at ...` | The console isn't jailbroken right now, shsrv isn't loaded, or the IP is wrong |
-| `STOP: this console is on 14.x` | The console already updated. See [Already updated? Go back](#already-updated-go-back) |
+| `STOP: this console is on 14.x` | The console already updated. See [Already updated?](#already-updated) |
+| `SU-101267-7` or `SU-101269-9` installing an older PUP | The console refuses older firmware. See [Already updated?](#already-updated) |
 | `firmware: unknown` | The script couldn't read the version. Check it in Settings > System > System Software before trusting the result |
 | `python3: command not found` | Install Python from python.org, or use `py` on Windows |
 

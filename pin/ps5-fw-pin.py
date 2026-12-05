@@ -111,7 +111,8 @@ def run_pin(shell: PS5Shell, args: argparse.Namespace) -> int:
         print(f"firmware: {firmware}")
         if firmware.split(".")[0] in BLOCKED_MAJOR_VERSIONS:
             print("STOP: this console is on 14.x, which the jailbreak may not support.")
-            print("Check your exploit's supported firmware list, or see downgrade/README.md.")
+            print("Check your exploit's supported firmware list. A retail PS5 cannot go back")
+            print("to older firmware, so pinning only helps before an update installs.")
             return 1
 
     print("== floor ==")

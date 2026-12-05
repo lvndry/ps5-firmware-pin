@@ -1,111 +1,63 @@
 # downgrade
 
-Install a specific PS5 firmware (for example go back from 14.00 to 13.60)
-from a USB stick.
+**You can't downgrade a retail PS5.** It only installs firmware that is the
+same as or newer than the one it runs. If your console updated past the last
+firmware the jailbreak supports — **13.60**, as of December 2026 — nothing
+gets you back: no firmware file, USB stick, or Safe Mode option does.
 
-## Can you downgrade a PS5?
+## Which firmware the jailbreak supports
 
-**Yes, for now.** Every firmware is signed with one of Sony's signing keys.
-The community groups these keys by generation and calls each
-generation a "keyset". A console only installs firmware signed with a key
-it trusts, and Sony can retire a whole keyset in a future update. Once a
-keyset is retired, all firmware signed with it is rejected forever — that
-is what makes a downgrade impossible. We are on keyset 0, still active as of
-October 2026, so any official firmware file installs in either direction
-today.
+Jailbreaks only work on specific firmware versions. For the PS5's current
+public exploit (Relapse / etaHEN), as of December 2026:
 
-**How do you know a keyset is still active?** There is no setting to check:
-retiring a keyset is a system-wide change Sony makes, and the jailbreak
-community announces it loudly when it happens. You can also test it yourself:
-try installing an older PUP from a USB stick. If the keyset is still active
-it installs; if it was retired the console refuses the file. Nothing breaks
-in the worst case — the install is simply rejected.
+| Firmware | Jailbreak |
+|---|---|
+| **7.00 – 13.60** | Works. This repo is tested on 13.60.007. |
+| **14.00 and later** | Doesn't work. No public exploit (14.10 has a private one that isn't released). |
 
-What changing firmware does:
+**13.60 is the last supported firmware.** Update from it and the jailbreak is
+gone until the exploit is ported to 14.x — and you can't go back to 13.60 to
+wait, because that's a downgrade.
 
-- ❌ removes the **jailbreak** (you run your exploit again afterwards)
-- ✅ keeps your **games and saves**
-- ShadowMount-style tools re-mount game dumps once you re-jailbreak
+## What happens if you try
 
-## Step 1: Get the firmware file
+A retail PS5 refuses an older `PS5UPDATE.PUP` through **Install Update from
+USB Drive** or Safe Mode:
 
-The firmware comes as one file named `PS5UPDATE.PUP` (a "PUP"). Sony's site
-only offers the latest version, so get the one you want from a PS5 homebrew
-mirror (e.g. PSXHAX) and prefer one that publishes an MD5 checksum. Run from
-the repo root:
+| Error | Meaning |
+|---|---|
+| `SU-101267-7` "Can't install the update file on your PS5" | The file is older than the installed firmware |
+| `SU-101269-9` "Connect a USB drive that contains the latest system software update file" | Same refusal, or the console can't read the file |
 
-```bash
-# Download from a mirror link
-python3 downgrade/ps5-fw-downgrade.py --url https://mirror.example/PS5UPDATE.PUP
+If the file passes `python3 upgrade/ps5-fw-pup.py --verify PS5UPDATE.PUP --md5`
+and the MD5 matches the mirror's checksum, the file isn't the problem. The
+console is blocking the downgrade. Re-downloading, reformatting the stick or
+trying another port won't change that.
 
-# Copy a PUP you already have onto the USB stick (checks it, copies it with
-# progress, and confirms the copy matches). -o is required: the stick's folder
-# (it gets PS5/UPDATE/PS5UPDATE.PUP inside) or a path ending in PS5UPDATE.PUP
-python3 downgrade/ps5-fw-downgrade.py --file ~/Downloads/PS5UPDATE.PUP -o /run/media/you/PS5/
+Reports from people who tried 14.00 or 14.10 to 13.60 with verified files:
+[#7](https://github.com/lvndry/ps5-firmware-pin/issues/7),
+[#10](https://github.com/lvndry/ps5-firmware-pin/issues/10),
+[#13](https://github.com/lvndry/ps5-firmware-pin/issues/13),
+[#14](https://github.com/lvndry/ps5-firmware-pin/issues/14).
 
-# Check a PUP you already have
-python3 downgrade/ps5-fw-downgrade.py --verify /path/to/PS5UPDATE.PUP
+## What about the "Testkit" method?
 
-# Print its MD5 to compare with the checksum a mirror publishes
-python3 downgrade/ps5-fw-downgrade.py --verify /path/to/PS5UPDATE.PUP --md5
-```
+It only works on dev hardware. Testkits and devkits (DFI-T1000AA,
+DFI-D1000AA) are consoles Sony sells to game studios, and they have a Debug
+Settings menu that installs any firmware. A retail console doesn't have that
+menu. Earlier replies in this repo's issues pointed people to it, and that
+advice was wrong.
 
-A real PUP is **1 to 3 GB** (an official update is about 1.4 GB; a recovery file is bigger). If you get a file of a few KB or MB, it's an
-error page, not firmware, and `--verify` says so. The size check can't tell
-which version a file is, so compare the MD5 with the mirror's checksum.
-The download saves to `PS5UPDATE.PUP` in the current folder. Change it with
-`-o`: a file path, or a folder such as the stick, which gets
-`PS5/UPDATE/PS5UPDATE.PUP` inside it.
+## What you can do
 
-## Step 2: Prepare the USB stick
+- **Before an update: pin the firmware.** That's the only protection. See
+  [pin/README.md](../pin/README.md) and turn off Automatic Downloads.
+- **After an update: wait for the port.** The jailbreak comes back when
+  someone ports the exploit to your firmware. Until then, don't update again:
+  each update moves you further from a supported version. Turn off Automatic
+  Downloads (Settings > System > System Software and Updates) and dismiss
+  update prompts with ✕.
+- **Going to a specific newer firmware works.** See
+  [upgrade/README.md](../upgrade/README.md).
 
-1. Format the stick as **exFAT** (FAT32 also works).
-2. Create this layout at the root of the stick:
-
-   ```
-   PS5/
-     UPDATE/
-       PS5UPDATE.PUP
-   ```
-
-   Folder names are in capitals, and the file must be named exactly
-   `PS5UPDATE.PUP`. Rename it if it came with a different name.
-
-## Step 3: Install it on the console
-
-1. Plug the stick into the PS5.
-2. Settings > System > System Software and Updates > **Install Update from
-   USB Drive**.
-3. Wait for it to install and reboot (about 10 minutes). Don't turn the
-   console off while it installs.
-
-If the console warns that the update is *"older than the current system
-software"*, that's expected for a downgrade. Go ahead.
-
-## Step 4: Jailbreak again
-
-The firmware change removed the jailbreak. After the reboot:
-
-1. Run your exploit (Relapse: open the Relapse Installer app).
-2. Load your payloads (ftpsrv, shsrv, ShadowMountPlus, ...).
-3. Check your game dumps are back on the home screen. ShadowMount re-mounts
-   them; relaunch it if they're missing.
-4. Pin the firmware so this doesn't happen again:
-
-   ```bash
-   python3 pin/ps5-fw-pin.py --host 192.168.1.42   # your PS5's IP
-   ```
-
-   and set **Automatic Downloads** to **Off** in Settings. See
-   [pin/README.md](../pin/README.md).
-
-## Tips
-
-- Check where `-o` points. The script prints the mount it is writing to and
-  stops if that is the disk of your system, your home folder or the source
-  file instead of the stick (`--force` copies anyway). It also stops if the
-  folder doesn't exist, which usually means the stick isn't mounted.
-- Copy as your normal user, not `sudo`. Desktop-mounted sticks are writable by you.
-- The copy flushes as it goes, so the progress shows the stick's real speed.
-  Ctrl+C cancels and removes the partial file.
-- Eject the stick in your OS before unplugging, even after the script says OK.
+Your games and saves aren't affected either way.

@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
 """
-ps5-fw-downgrade: download and check a PS5 firmware file (PUP) for a USB install.
+ps5-fw-pup: download and check a PS5 firmware file (PUP) for a USB install.
 
-PS5 downgrades work while Sony's keyset 0 is active (as of Oct 2026 it is,
-no rollback lock has shipped). Any firmware change wipes the jailbreak:
-you re-run your exploit and reload payloads afterward. Your games and saves
-are not touched.
+A retail PS5 only installs firmware that is the same as or newer than what it
+runs: it refuses an older PUP (error SU-101267-7 or SU-101269-9). This script
+cannot downgrade a console. Use it to fetch and check a specific newer
+firmware, for example 13.60 -> 14.10 while 14.20 is the latest.
 
-Sony only links the latest firmware, so older versions come from a PS5
+Any firmware change wipes the jailbreak: you re-run your exploit and reload
+payloads afterward. Your games and saves are not touched.
+
+Sony only links the latest firmware, so earlier versions come from a PS5
 homebrew mirror (e.g. PSXHAX). Download it with this script, or download it
 yourself and check it:
 
-  python3 downgrade/ps5-fw-downgrade.py --url https://mirror.example/PS5UPDATE.PUP
-  python3 downgrade/ps5-fw-downgrade.py --verify /path/to/PS5UPDATE.PUP --md5
-  python3 downgrade/ps5-fw-downgrade.py --file /path/to/firmware.pup -o /media/usb
+  python3 upgrade/ps5-fw-pup.py --url https://mirror.example/PS5UPDATE.PUP
+  python3 upgrade/ps5-fw-pup.py --file /path/to/firmware.pup -o /media/usb
+  python3 upgrade/ps5-fw-pup.py --verify /path/to/PS5UPDATE.PUP --md5
 
 USB install:
   1. Format a USB stick as exFAT or FAT32
@@ -68,9 +71,9 @@ USB_INSTRUCTIONS = """
          > Install Update from USB Drive
   3. Don't turn the console off while it installs. It reboots by itself.
 
-NOTE: if the console says the update is "older than the current
-system software", that's normal for a downgrade and the option still
-installs it (keyset 0 is active as of Oct 2026).
+NOTE: a retail PS5 refuses firmware older than the one it runs
+(SU-101267-7 or SU-101269-9). If you see either code with a file that
+passed --verify, the file is fine: the console is blocking a downgrade.
 """
 
 def gigabytes(byte_count: float) -> str:
@@ -355,7 +358,7 @@ def finish(path: str, show_md5: bool, known_md5: str | None = None) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Download and check a PS5 firmware PUP for USB install.")
+    parser = argparse.ArgumentParser(description="Download and check a PS5 firmware PUP for a USB install (same or newer firmware only).")
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--url", help="PUP download link, from a PS5 homebrew mirror")
     source.add_argument("--file", metavar="PATH",
