@@ -44,6 +44,7 @@ COPY_CHUNK_BYTES = 8 << 20
 DOWNLOAD_CHUNK_BYTES = 1 << 20
 USB_PUP_PATH = os.path.join("PS5", "UPDATE", "PS5UPDATE.PUP")
 DEFAULT_OUT = "PS5UPDATE.PUP"
+EJECT_REMINDER = "  Eject the stick in your OS before unplugging."
 
 REJAILBREAK_CHECKLIST = """
 After the console reboots into the new firmware, the jailbreak is GONE
@@ -163,24 +164,46 @@ def is_ps5_update_folder(path: str) -> bool:
             and os.path.basename(os.path.dirname(path)).upper() == "PS5")
 
 
+def ps5_layout_base(folder: str) -> str:
+    """The folder that holds PS5/UPDATE, given it or its PS5 or PS5/UPDATE folder.
+
+    A mount point is always the base, so a stick named PS5 still gets its own
+    PS5 folder inside it.
+    """
+    parent = os.path.dirname(folder)
+    if os.path.ismount(folder):
+        return folder
+    if os.path.basename(folder).upper() == "PS5":
+        return parent
+    if is_ps5_update_folder(folder) and not os.path.ismount(parent):
+        return os.path.dirname(parent)
+    return folder
+
+
 def resolve_output(out: str, needs_pup_name: bool) -> str:
     """Turn -o into the absolute file path to write, without creating anything.
 
-    A folder (e.g. the USB stick's root) gets PS5/UPDATE/PS5UPDATE.PUP inside
-    it, or just PS5UPDATE.PUP if it already is a PS5/UPDATE folder. Only those
-    PS5 and UPDATE folders may be missing. The folder above them must already
-    exist, so an unmounted stick is an error instead of a write onto whatever
-    disk holds that path. With `needs_pup_name`, a file path must end in
-    PS5UPDATE.PUP, the only name the console looks for.
+    A folder gets PS5/UPDATE/PS5UPDATE.PUP inside it. It may be the USB stick's
+    root or its PS5 or PS5/UPDATE folder, and only those PS5 and UPDATE folders
+    may be missing. The folder above them must already exist, and must be a
+    mount point when -o names a PS5 folder that is missing, so an unmounted
+    stick is an error instead of a write onto whatever disk holds that path.
+    With `needs_pup_name`, a file path must end in PS5UPDATE.PUP, the only name
+    the console looks for.
     """
-    if os.path.isdir(out) or out.endswith(("/", os.sep)):
-        if not os.path.isdir(out):
-            raise RefusedDestination(f"folder {out} does not exist. Is the USB stick plugged in and mounted?")
-        folder = os.path.abspath(out)
-        if is_ps5_update_folder(folder):
-            dest = os.path.join(folder, "PS5UPDATE.PUP")
-        else:
-            dest = os.path.join(folder, USB_PUP_PATH)
+    folder = os.path.abspath(out)
+    name = os.path.basename(folder).upper()
+    names_folder = os.path.isdir(folder) or out.endswith(("/", os.sep)) or name in ("PS5", "UPDATE")
+    if names_folder and name != "PS5UPDATE.PUP":
+        base = ps5_layout_base(folder)
+        ps5_folder = os.path.join(base, "PS5")
+        if not os.path.isdir(base):
+            raise RefusedDestination(f"folder {base} does not exist. Is the USB stick plugged in and mounted?")
+        if base != folder and not os.path.isdir(ps5_folder) and not os.path.ismount(base):
+            raise RefusedDestination(
+                f"{ps5_folder} does not exist and {base} is not a mounted drive. "
+                "Is the USB stick plugged in and mounted? Point -o at the stick's root.")
+        dest = os.path.join(base, USB_PUP_PATH)
         print(f"output is a folder, using the PS5 layout: {dest}")
         return dest
 
@@ -214,7 +237,7 @@ def mount_point(path: str) -> str:
     return path
 
 
-def shared_local_disk(folder: str, src: str) -> str | None:
+def shared_local_disk(folder: str) -> str | None:
     """Describe the local disk `folder` is on, or None if it is on a device of its own (the stick).
 
     Compares device IDs, so a separate /home or /var, a macOS data volume, or
@@ -224,12 +247,17 @@ def shared_local_disk(folder: str, src: str) -> str | None:
     candidates = (
         ("the system disk", os.path.abspath(os.sep)),
         ("your home folder", os.path.expanduser("~")),
-        ("the source file", src),
     )
     for label, path in candidates:
         if os.stat(path).st_dev == device:
             return f"{label} ({path})"
     return None
+
+
+def flush_to_disks() -> None:
+    """Write out everything the OS still holds in RAM, so unplugging the stick can't lose it."""
+    if hasattr(os, "sync"):
+        os.sync()
 
 
 def drop_cache(file_obj) -> bool:
@@ -251,11 +279,11 @@ def drop_cache(file_obj) -> bool:
 def use_local(src: str, dest: str, force: bool) -> str | None:
     """Copy a PUP you already have to the file path `dest` and return the source's MD5.
 
-    Refuses when `dest` is on the system disk, the home folder's disk or the
-    source's disk, unless `force`. The copy is written to `dest.part` first and
-    renamed only once it is complete and its MD5 matches the source, so an
-    interrupted copy never looks like a valid PUP. Returns None if `src` already
-    is `dest` and nothing was copied.
+    Refuses when `dest` is on the system disk or the home folder's disk, unless
+    `force`. A source on the stick itself is fine. The copy is written to
+    `dest.part` first and renamed only once it is complete and its MD5 matches
+    the source, so an interrupted copy never looks like a valid PUP. Returns
+    None if `src` already is `dest` and nothing was copied.
     """
     if os.path.exists(dest) and os.path.samefile(src, dest):
         print(f"{src} is already the output file. Nothing to copy.")
@@ -266,7 +294,7 @@ def use_local(src: str, dest: str, force: bool) -> str | None:
     print(f"source:      {src} ({total:,} bytes)")
     print(f"destination: {dest}")
     print(f"             on {mount_point(folder)}")
-    shared = shared_local_disk(folder, src)
+    shared = shared_local_disk(folder)
     if shared and not force:
         raise RefusedDestination(
             f"{dest} is on the same disk as {shared}, not a USB stick. "
@@ -308,14 +336,13 @@ def use_local(src: str, dest: str, force: bool) -> str | None:
     except BaseException:
         remove_partial(partial_path)
         raise
-    if hasattr(os, "sync"):
-        os.sync()
+    flush_to_disks()
     if cache_dropped:
         outcome = "identical to the source"
     else:
         outcome = "MD5 matches the source, though it may have been read from cache rather than the stick"
     print(f"  OK: {written:,} bytes in {time.time() - start:.0f}s, {outcome}.")
-    print("  Eject the stick in your OS before unplugging.")
+    print(EJECT_REMINDER)
     return source_md5
 
 
@@ -340,8 +367,7 @@ def main() -> int:
                              "which gets PS5/UPDATE/PS5UPDATE.PUP inside it. Required with --file. "
                              f"With --url it defaults to {DEFAULT_OUT} in the current folder")
     parser.add_argument("--force", action="store_true",
-                        help="with --file, copy even if -o is on the system disk, your home folder's "
-                             "disk or the source's disk")
+                        help="with --file, copy even if -o is on the system disk or your home folder's disk")
     args = parser.parse_args()
 
     if args.verify:
@@ -392,12 +418,17 @@ def main() -> int:
         print(f"\ndownload failed: {error}")
         print("Check the link in a browser. Mirrors move files often; try another one.")
         return 1
+    on_stick = is_ps5_update_folder(os.path.dirname(dest))
+    if on_stick:
+        flush_to_disks()
 
     ok, reason = verify_pup(dest)
     if not ok:
         print(f"FAIL: downloaded file looks wrong: {reason}")
         return 1
     print(f"OK: {reason}")
+    if on_stick:
+        print(EJECT_REMINDER)
     finish(dest, args.md5)
     return 0
 
