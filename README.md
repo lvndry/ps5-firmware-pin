@@ -88,8 +88,6 @@ h<region>01.ps5.update.playstation.net   firmware files
 Block everything under `ps5.update.playstation.net` on your network. Pressing
 Update then can't reach Sony, so nothing downloads and nothing can install.
 This needs no jailbreak, survives reboots and changes nothing on the console.
-Game patches, the PlayStation Store and online play use other servers and keep
-working.
 
 Pick whichever your network has:
 
