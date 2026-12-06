@@ -89,28 +89,43 @@ Block everything under `ps5.update.playstation.net` on your network. Pressing
 Update then can't reach Sony, so nothing downloads and nothing can install.
 This needs no jailbreak, survives reboots and changes nothing on the console.
 
-Pick whichever your network has:
+Pick one:
 
+- **The exploit DNS, if your jailbreak uses one.** Relapse guides point the
+  console at `45.56.67.85`. As of December 2026 it answers `0.0.0.0` for all
+  39 PS5 update servers. Keep it as the console's Primary DNS and leave
+  Secondary DNS empty, since a second, normal DNS would answer the update
+  lookups. Someone you don't know runs this server: they see every lookup
+  your console makes and can change what it blocks, so test it (below) before
+  relying on it.
 - **Pi-hole:** Domains > add a **regex deny** rule:
   `(^|\.)ps5\.update\.playstation\.net$`
 - **AdGuard Home:** Filters > Custom filtering rules: `||ps5.update.playstation.net^`
 - **Router running dnsmasq** (OpenWrt and others):
   `address=/ps5.update.playstation.net/0.0.0.0`
 
-A Pi-hole or AdGuard Home only filters devices that use it for DNS. If your
-router doesn't hand it out, set it on the console: Settings > Network >
-Settings > Set Up Internet Connection > your network > Advanced Settings > DNS
-Settings > **Manual**, then enter its IP.
+A DNS server only filters devices that use it. If your router doesn't hand it
+out, set it on the console: Settings > Network > Settings > Set Up Internet
+Connection > your network > Advanced Settings > DNS Settings > **Manual**,
+then enter its IP. To see which DNS the console uses now: Settings > Network >
+Connection Status > View Connection Status > Primary DNS.
 
 A plain hosts file can't do this: it has no wildcards, so it needs every
 server listed. The pin script's
 [`--full` mode](pin/README.md#--full-block-the-update-servers-in-the-consoles-hosts-file)
 does that, but only on setups with a writable hosts file.
 
-**Check it works.** In your Pi-hole or AdGuard query log, look for blocked
-`f…01.ps5.update.playstation.net` lookups after the console checks for
-updates. If the console ever offers a new version, the block isn't working:
-press ✕, don't press Update.
+**Check it works.** From a computer, ask the console's DNS server for an
+update host. Replace `45.56.67.85` with the console's Primary DNS:
+
+```bash
+dig +short fus01.ps5.update.playstation.net @45.56.67.85
+# Windows: nslookup fus01.ps5.update.playstation.net 45.56.67.85
+```
+
+`0.0.0.0` (or no answer) means it's blocked. Any other address means updates
+get through. If the console ever offers a new version, the block isn't
+working: press ✕, don't press Update.
 
 **What it can't block.** Firmware from a USB stick or from Safe Mode never
 goes online. Both need you to copy a firmware file to `PS5/UPDATE/` on a USB
