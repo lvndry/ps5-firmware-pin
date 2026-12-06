@@ -3,7 +3,7 @@
 Keep a jailbroken PS5 on the firmware you want. A retail PS5 can't be
 downgraded, so stopping the update before it installs is the only protection.
 
-Tested on **firmware 13.60.007** with the **Relapse** jailbreak.
+Tested on **firmware 13.60.007** with the **Relapse** jailbreak, etaHEN and kstuff.
 
 ## Why
 
@@ -16,6 +16,7 @@ This repo has small Python scripts for that situation:
 | You want to | Use | Details |
 |---|---|---|
 | Stop the console from updating | `pin/ps5-fw-pin.py` | [pin/README.md](pin/README.md) |
+| Make the Update button fail, so you can't update by accident | A DNS block on your network | [below](#make-the-update-button-fail) |
 | Move to a **specific** newer firmware (the Update button only offers the latest) | `upgrade/ps5-fw-pup.py` | [upgrade/README.md](upgrade/README.md) |
 | Go back to an older firmware | Not possible on a retail PS5 | [downgrade/README.md](downgrade/README.md) |
 | Allow updates again once the exploit supports them | `pin/ps5-fw-unpin.py` | [pin/README.md](pin/README.md#undo-the-pin) |
@@ -34,8 +35,10 @@ You need:
   Every command below uses `192.168.1.42` as an example: replace it with yours.
 
 The pin scripts also need the console **jailbroken right now, with the shsrv
-payload loaded**. shsrv is the shell the scripts talk to, on port 2323. The
-firmware download script runs on your computer only and does not need the
+payload loaded**. shsrv is the shell the scripts talk to, on port 2323.
+Depending on your payloads it is either a busybox shell or a smaller shell of
+its own builtins (type `help` in it to tell). The pin scripts work with both.
+The firmware download script runs on your computer only and does not need the
 jailbreak.
 
 The scripts work the same on every PS5 model (original, Slim, Pro, disc or
@@ -67,13 +70,62 @@ supports it.
 
 That's it. If an update prompt still appears, press **✕** to dismiss it.
 
-Want the console to stop seeing updates at all? See
-[`--full` mode](pin/README.md#--full-block-the-update-servers).
+The pin stops the console from updating **on its own**. It doesn't stop you:
+press Update in Settings and the console downloads the latest firmware and
+installs it. To make that fail too, add the DNS block below.
+
+## Make the Update button fail
+
+The PS5 checks for and downloads firmware from these servers, one set per
+region (`us`, `eu`, `jp`, `uk` and so on):
+
+```
+f<region>01.ps5.update.playstation.net   update list
+d<region>01.ps5.update.playstation.net   firmware files
+h<region>01.ps5.update.playstation.net   firmware files
+```
+
+Block everything under `ps5.update.playstation.net` on your network. Pressing
+Update then can't reach Sony, so nothing downloads and nothing can install.
+This needs no jailbreak, survives reboots and changes nothing on the console.
+Game patches, the PlayStation Store and online play use other servers and keep
+working.
+
+Pick whichever your network has:
+
+- **Pi-hole:** Domains > add a **regex deny** rule:
+  `(^|\.)ps5\.update\.playstation\.net$`
+- **AdGuard Home:** Filters > Custom filtering rules: `||ps5.update.playstation.net^`
+- **Router running dnsmasq** (OpenWrt and others):
+  `address=/ps5.update.playstation.net/0.0.0.0`
+
+A Pi-hole or AdGuard Home only filters devices that use it for DNS. If your
+router doesn't hand it out, set it on the console: Settings > Network >
+Settings > Set Up Internet Connection > your network > Advanced Settings > DNS
+Settings > **Manual**, then enter its IP.
+
+A plain hosts file can't do this: it has no wildcards, so it needs every
+server listed. The pin script's
+[`--full` mode](pin/README.md#--full-block-the-update-servers-in-the-consoles-hosts-file)
+does that, but only on setups with a writable hosts file.
+
+**Check it works.** In your Pi-hole or AdGuard query log, look for blocked
+`f…01.ps5.update.playstation.net` lookups after the console checks for
+updates. If the console ever offers a new version, the block isn't working:
+press ✕, don't press Update.
+
+**What it can't block.** Firmware from a USB stick or from Safe Mode never
+goes online. Both need you to copy a firmware file to `PS5/UPDATE/` on a USB
+drive yourself, so neither happens by accident.
+
+The server list comes from the PlayStation zone in
+[Al-Azif/dns-config-watchdog](https://github.com/Al-Azif/dns-config-watchdog/blob/main/zones.json),
+which the PS4 and PS5 exploit hosts use.
 
 ## Is it safe?
 
 **Yes.** The script deletes at most one update file and, in `--full` mode,
-appends two lines to a hosts file it backs up first. It never writes firmware,
+appends lines to a hosts file it backs up first. It never writes firmware,
 never touches games or saves, and verifies every change before it reports.
 
 **Can it brick the console?** No. Bricking needs a failed *install*, and this
@@ -81,7 +133,7 @@ script only stops one from starting. Its complete set of writes:
 
 - `rm /update/PS5UPDATE.PUP` (if present)
 - `cp /etc/hosts /etc/hosts.fwpin.bak` (once, `--full`)
-- two `127.0.0.1` lines appended to `/etc/hosts` (`--full`)
+- one `127.0.0.1` line per update server (39) appended to `/etc/hosts` (`--full`)
 
 If it crashes or you lose power halfway, the worst state left is "a pending
 update file exists" — the state you started from.
@@ -91,8 +143,8 @@ is gone until your exploit supports the new firmware, and there is no way back
 on a retail console ([why](downgrade/README.md)). Console, games and saves are
 untouched.
 
-**Does `--full` affect online play?** No — it blocks only the two update
-hostnames, not game traffic.
+**Does `--full` or the DNS block affect online play?** No. Both block only
+Sony's firmware update servers. Games, game patches and PSN use other servers.
 
 **How do I undo it?** `python3 pin/ps5-fw-unpin.py --host 192.168.1.42`
 restores the hosts backup. After a `--floor`-only pin there's nothing to undo.
@@ -126,6 +178,9 @@ Details in [downgrade/README.md](downgrade/README.md).
 | `STOP: this console is on 14.x` | The console already updated. See [Already updated?](#already-updated) |
 | `SU-101267-7` or `SU-101269-9` installing an older PUP | The console refuses older firmware. See [Already updated?](#already-updated) |
 | `firmware: unknown` | The script couldn't read the version. Check it in Settings > System > System Software before trusting the result |
+| `could not list /update, so a pending update can't be ruled out` | The shell couldn't read `/update`. Nothing was changed. Check that shsrv runs as root (`id` shows `euid=0`) |
+| `this shell has no hosts file to edit` | `--full` can't run on your setup. `--floor` already ran. Use the [DNS block](#make-the-update-button-fail) |
+| `writing ... failed: the mount is read-only or the shell has no printf` | Same: `--full` can't write here. Use the [DNS block](#make-the-update-button-fail) |
 | `python3: command not found` | Install Python from python.org, or use `py` on Windows |
 
 ## Disclaimer

@@ -19,7 +19,7 @@ python3 pin/ps5-fw-pin.py --host 192.168.1.42 --dry-run
 # Pin (default mode is --floor)
 python3 pin/ps5-fw-pin.py --host 192.168.1.42
 
-# Stronger pin, if `ls /dev/nfs` works in your shell
+# Also block the update servers in the console's hosts file (see --full below)
 python3 pin/ps5-fw-pin.py --host 192.168.1.42 --full
 
 # shsrv on a different port
@@ -30,9 +30,11 @@ python3 pin/ps5-fw-pin.py --host 192.168.1.42 --port 2324
 
 ### `--floor` (default)
 
-1. Reads the firmware version. If it's 14.x, stops without changing anything.
+1. Reads the firmware version from a version file or, failing that, from
+   `sysctl kern.version`. If it's 14.x, stops without changing anything.
 2. Deletes any downloaded update waiting in `/update/PS5UPDATE.PUP`.
-3. Checks `/update` is clean and fails loudly if it isn't.
+3. Checks `/update` is clean and fails loudly if it isn't, or if `/update`
+   can't be listed at all.
 
 Pair it with one console setting, done once:
 
@@ -42,16 +44,27 @@ System Software and Apps > **Off**
 With nothing downloaded and auto-downloads off, the console can't install an
 update on its own. The most you'll see is a prompt, which you dismiss with ✕.
 
-### `--full`: block the update servers
+### `--full`: block the update servers in the console's hosts file
 
-Does everything `--floor` does, then adds two lines to the console's real
-`/etc/hosts` so `update.playstation.com` and `dl.playstation.com` point at
-`127.0.0.1`. The update check can't reach Sony, so you don't get a prompt at
-all. The original is backed up next to it as `hosts.fwpin.bak` first.
+Does everything `--floor` does, then points every PS5 firmware update server
+at `127.0.0.1` in the console's hosts file: 39 lines, one per
+`<f|d|h><region>01.ps5.update.playstation.net`. A hosts file has no
+wildcards, so each server is listed. The original is backed up next to it as
+`hosts.fwpin.bak` first.
 
-This needs `/dev/nfs` in your jailbreak shell, which the **kstuff app** or a
-recent **etaHEN** (kfs) creates. The old `kstuff-lite` payload does not. If
-`ls /dev/nfs` fails, use `--floor`; it still protects you.
+It needs both:
+
+- **A hosts file the shell can write**: `/dev/nfs/etc/hosts`, which the
+  **kstuff app** or a recent **etaHEN** (kfs) exposes, or `/etc/hosts`.
+- **A shell with `printf` and `>>`**, which the busybox shsrv has.
+
+Not every setup has them. On firmware 13.60 with etaHEN and kstuff, shsrv is
+the builtins shell: there is no `/etc`, no `/dev/nfs` and no `printf`. `--full`
+then stops after the floor steps and says so.
+
+Whether the console's network stack reads the hosts file hasn't been confirmed
+on hardware yet. For a block you can verify, and one that needs no jailbreak,
+use the [DNS block](../README.md#make-the-update-button-fail).
 
 ## Undo the pin
 
@@ -79,4 +92,14 @@ behind on the console, so the setting is the only thing to undo.
 |---|---|
 | `ps5-fw-pin.py` | Pin: `--floor` or `--full`, plus `--dry-run` |
 | `ps5-fw-unpin.py` | Undo `--full`: restore `/etc/hosts` from the backup |
-| `ps5shell.py` | Small client for the shsrv shell, used by both scripts |
+| `ps5shell.py` | Small client for the shsrv shell (busybox or builtins), used by both scripts |
+
+## Tests
+
+```bash
+python3 -m unittest discover -s tests
+```
+
+The tests run the scripts against an in-memory fake of both shsrv shells
+([`tests/fake_shell.py`](../tests/fake_shell.py)). The builtins shell's
+output was recorded from a console on 13.60. No PS5 is needed.
