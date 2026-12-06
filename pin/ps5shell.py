@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import posixpath
 import socket
 import time
 
@@ -17,10 +18,15 @@ HOSTS_FILES = ("/dev/nfs/etc/hosts", "/etc/hosts")
 class PS5Shell:
     """Send commands to shsrv and return their output.
 
-    The shell is a busybox sh in a chroot whose root is the real system root.
-    It has no `2>&1`, `find` or `head`, uses \\r\\n line endings and prints
-    '/$ ' as its prompt. Nothing marks the end of a command's output, so each
-    command reads until the socket goes quiet or `wait` seconds pass.
+    Two shells answer on this port, depending on the payloads loaded:
+    - a busybox sh: `ls DIR` prints one name per line, `printf` and `>>` work.
+    - a shell made of its own builtins (`help` lists them, firmware 13.60 with
+      etaHEN and kstuff): `ls DIR` prints "<mode> <name>" lines and takes no
+      flags, `ls FILE` fails with "Not a directory", and there is no `printf`
+      and no redirection.
+    Both use \\r\\n line endings and print '/$ ' as the prompt. Nothing marks
+    the end of a command's output, so each command reads until the socket goes
+    quiet or `wait` seconds pass.
     """
 
     def __init__(self, host: str, port: int, read_timeout: float = 3.0) -> None:
@@ -60,9 +66,23 @@ class PS5Shell:
                  if line.strip() and not line.strip().startswith("/$")]
         return "\n".join(lines).strip()
 
+    def list_dir(self, path: str, wait: float = 4.0) -> list[str] | None:
+        """Names in directory `path`, or None if `ls` reported an error.
+
+        Takes the last field of each line, which is the name in both shells' output.
+        """
+        output = self.run(f"ls {path}", wait=wait)
+        lines = output.splitlines()
+        if any(line.startswith("ls:") for line in lines):
+            return None
+        names = [line.split()[-1] for line in lines if line.split()]
+        return [name for name in names if name not in (".", "..")]
+
     def exists(self, path: str) -> bool:
-        """True only if `ls` printed the path back, so a dropped stderr can't read as success."""
-        return any(line.strip() == path for line in self.run(f"ls {path}").splitlines())
+        """True only if the file's name shows up in its parent directory's listing."""
+        parent, name = posixpath.split(path.rstrip("/"))
+        listing = self.list_dir(parent or "/")
+        return listing is not None and name in listing
 
     def read_file(self, path: str, wait: float = 4.0) -> str:
         """Output of `cat path`: the file's contents, or the shell's error text if it can't be read."""
