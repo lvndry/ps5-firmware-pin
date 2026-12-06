@@ -27,8 +27,7 @@ You need:
 - **A computer with Python 3.8 or newer.** No packages to install. Check with
   `python3 --version`. On Windows, use `py` instead of `python3`.
 - **This repo on that computer.** `git clone https://github.com/lvndry/ps5-firmware-pin`
-  or use **Code > Download ZIP** on GitHub and unzip it. Run every command
-  below from inside the `ps5-firmware-pin` folder.
+  Run every command below from inside the `ps5-firmware-pin` folder.
 - **The PS5 and the computer on the same network.**
 - **Your PS5's IP address.** On the console: Settings > Network > Connection
   Status > View Connection Status > IPv4 Address. It looks like `192.168.1.42`.
